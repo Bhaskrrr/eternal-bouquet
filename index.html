@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050205" />
+  <meta name="description" content="Eternal Bouquet — an interactive 3D botanical WebGL sculpture of English garden roses, Rembrandt tulips, serrated foliage, eucalyptus, morning dewdrops, and glowing code poetry with soft romantic music. Crafted by @bhas_krrr." />
+  <meta property="og:title" content="Eternal Bouquet · @bhas_krrr" />
+  <meta property="og:description" content="Real flowers die. These don't. Interactive 3D roses & tulips in Realistic, Hybrid, and Micro-ASCII modes with soft romantic piano." />
+  <title>Eternal Bouquet · @bhas_krrr</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./style.css" />
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.183.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.183.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app" class="app">
+    <canvas id="scene-canvas" aria-label="Interactive 3D rose and tulip bouquet"></canvas>
+
+    <!-- Subtle loading veil -->
+    <div id="preloader" class="preloader" role="status" aria-live="polite">
+      <div class="preloader-inner">
+        <div class="preloader-glyphs">· : * bloom * : ·</div>
+        <div class="preloader-text">weaving silk petals &amp; code</div>
+        <div class="preloader-bar"><span id="preloader-fill"></span></div>
+      </div>
+    </div>
+
+    <!-- Top-left render mode pill switcher (Hybrid / Realistic / ASCII) -->
+    <div id="mode-bar" class="mode-bar ui-chrome" role="group" aria-label="Render style"></div>
+
+    <!-- Top-right minimal soft music pill + Zen toggle -->
+    <div class="top-actions ui-chrome">
+      <button id="btn-audio" class="audio-pill" type="button" title="Toggle soft romantic music (M)" aria-label="Toggle romantic background music" aria-pressed="false">
+        <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="audio-label">Music</span>
+      </button>
+      <button id="btn-zen" class="icon-pill" type="button" title="Hide UI (H)" aria-label="Hide interface">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Restore button visible only in Zen mode -->
+    <button id="btn-zen-exit" class="zen-exit" type="button" aria-label="Show controls">Show UI</button>
+
+    <!-- Poetic serif captions -->
+    <header class="caption-top" id="caption-top">
+      <span id="opening-caption">Real flowers die. These don't.</span>
+    </header>
+
+    <div class="caption-bottom" id="caption-bottom">
+      <span id="closing-caption">Yours, forever.</span><span class="pulse-heart" aria-hidden="true">♥</span>
+    </div>
+
+    <!-- Floriography whisper card when tapping any flower -->
+    <div id="flower-whisper" class="flower-whisper ui-chrome" role="status" aria-live="polite">
+      <div id="whisper-title" class="whisper-title"></div>
+      <div id="whisper-text" class="whisper-text"></div>
+    </div>
+
+    <!-- Bottom-left coder signature pill -->
+    <button id="brand-badge" class="brand-badge ui-chrome" type="button" title="Inspect live config by bhas_krrr">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-handle">@bhas_krrr</span>
+    </button>
+
+    <!-- Gesture hint -->
+    <div id="gesture-hint" class="gesture-hint ui-chrome" aria-hidden="true">
+      Drag to orbit · Pinch to zoom · Tap any flower or tag
+    </div>
+
+    <!-- Bottom-right floating action dock -->
+    <nav class="dock ui-chrome" aria-label="Bouquet controls">
+      <button id="btn-replay" class="dock-btn" type="button" title="Replay bloom (B)" aria-label="Replay bloom animation">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        <span class="dock-label">Bloom</span>
+      </button>
+
+      <button id="btn-swirl" class="dock-btn" type="button" title="Petal vortex swirl (S)" aria-label="Petal vortex swirl">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" />
+        </svg>
+        <span class="dock-label">Swirl</span>
+      </button>
+
+      <button id="btn-pulse" class="dock-btn" type="button" title="Heartbeat pulse (P)" aria-label="Heartbeat pulse">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.42 4.58a5.4 5.4 0 0 0-7.65 0l-.77.78-.77-.78a5.4 5.4 0 0 0-7.65 0C1.46 6.7 1.33 10.28 4 13l8 8 8-8c2.67-2.72 2.54-6.3.42-8.42Z" />
+        </svg>
+        <span class="dock-label">Pulse</span>
+      </button>
+
+      <button id="btn-shower" class="dock-btn" type="button" title="Petal shower (G)" aria-label="Release petal shower">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+          <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
+        </svg>
+        <span class="dock-label">Petals</span>
+      </button>
+
+      <button id="btn-letter" class="dock-btn" type="button" title="Open love letter note" aria-label="Open love letter">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="16" rx="2.5" />
+          <path d="m2 7 10 7 10-7" />
+        </svg>
+        <span class="dock-label">Note</span>
+      </button>
+
+      <button id="btn-autorotate" class="dock-btn is-active" type="button" title="Toggle auto-orbit (Space)" aria-label="Toggle auto-rotate" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 1-9 9m0-18a9 9 0 0 1 9 9" />
+          <path d="M3 12a9 9 0 0 1 9-9m0 18a9 9 0 0 1-9-9" stroke-dasharray="2.5 3" />
+          <circle cx="12" cy="12" r="2.2" />
+        </svg>
+      </button>
+
+      <button id="btn-customize" class="dock-btn" type="button" title="Style, lighting, music &amp; tag" aria-label="Customize bouquet" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none" />
+          <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none" />
+          <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+          <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none" />
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13a1.64 1.64 0 0 1-.44-1.12c0-.94.75-1.69 1.69-1.69h2c3.05 0 5.54-2.49 5.54-5.54C22 6.01 17.52 2 12 2Z" />
+        </svg>
+        <span class="dock-label">Style</span>
+      </button>
+
+      <button id="btn-snapshot" class="dock-btn" type="button" title="Save PNG postcard" aria-label="Save snapshot">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+          <circle cx="12" cy="13" r="4" />
+        </svg>
+      </button>
+
+      <button id="btn-code" class="dock-btn" type="button" title="Toggle live config code" aria-label="Toggle code panel" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="8 7 3 12 8 17" />
+          <polyline points="16 7 21 12 16 17" />
+          <line x1="13.5" y1="5" x2="10.5" y2="19" />
+        </svg>
+      </button>
+    </nav>
+
+    <!-- Collapsible Customize Drawer -->
+    <aside id="panel-customize" class="panel panel-customize ui-chrome" aria-hidden="true">
+      <div class="panel-header">
+        <div class="panel-title">Studio Controls</div>
+        <button class="panel-close" data-close="panel-customize" type="button" aria-label="Close studio panel">✕</button>
+      </div>
+
+      <div class="panel-section">
+        <div class="field-label">Color Palette</div>
+        <div class="swatches" id="theme-swatches" role="radiogroup" aria-label="Color theme"></div>
+      </div>
+
+      <div class="panel-section">
+        <div class="field-label">Lighting Mood</div>
+        <div class="preset-row" id="mood-row"></div>
+      </div>
+
+      <div class="panel-section">
+        <div class="field-label">Romantic Soundscape</div>
+        <div class="preset-row" id="track-row"></div>
+        <label class="slider-row">
+          <span>Volume</span>
+          <input id="input-volume" type="range" min="0" max="1" step="0.02" value="0.55" />
+        </label>
+      </div>
+
+      <div class="panel-section">
+        <div class="field-label">Camera Views</div>
+        <div class="preset-row" id="camera-presets">
+          <button type="button" class="chip" data-view="hero">Hero</button>
+          <button type="button" class="chip" data-view="crown">Crown</button>
+          <button type="button" class="chip" data-view="tulips">Tulips</button>
+          <button type="button" class="chip" data-view="macro">Macro</button>
+          <button type="button" class="chip" data-view="tag">Tag &amp; Bow</button>
+          <button type="button" class="chip" data-view="back">Back</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <label class="field-label" for="input-tag">Tag Name</label>
+        <input id="input-tag" class="text-input" type="text" maxlength="22" value="for you" placeholder="e.g. for you" autocomplete="off" />
+      </div>
+
+      <div class="panel-section">
+        <label class="field-label" for="input-opening">Opening Line</label>
+        <input id="input-opening" class="text-input" type="text" maxlength="56" value="Real flowers die. These don't." autocomplete="off" />
+      </div>
+
+      <div class="panel-section">
+        <label class="field-label" for="input-closing">Closing Line</label>
+        <input id="input-closing" class="text-input" type="text" maxlength="42" value="Yours, forever." autocomplete="off" />
+      </div>
+
+      <div class="panel-section">
+        <label class="field-label" for="input-note">Love Letter Note</label>
+        <textarea id="input-note" class="text-input text-area" rows="3" maxlength="280" placeholder="Write a personal note sealed on the gift tag..."></textarea>
+      </div>
+
+      <div class="panel-section panel-toggles">
+        <label class="toggle-row">
+          <span>Falling silk petals</span>
+          <input id="toggle-petals" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Show poetic captions</span>
+          <input id="toggle-captions" type="checkbox" checked />
+        </label>
+      </div>
+
+      <button id="btn-share" class="share-btn" type="button">
+        Copy Shareable Link
+      </button>
+    </aside>
+
+    <!-- Collapsible Terminal Code Drawer -->
+    <aside id="panel-code" class="panel panel-code ui-chrome" aria-hidden="true">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          bouquet_config.py · @bhas_krrr
+        </div>
+        <button class="panel-close" data-close="panel-code" type="button" aria-label="Close code panel">✕</button>
+      </div>
+      <pre id="code-content" class="code-content"></pre>
+    </aside>
+
+    <!-- Wax-Sealed Love Letter Modal (click the 3D Gift Tag or Note dock button!) -->
+    <div id="letter-modal" class="letter-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Love letter">
+      <div class="letter-card">
+        <button id="letter-close-btn" class="panel-close letter-x" type="button" aria-label="Close letter">✕</button>
+        <div class="wax-seal" aria-hidden="true">♥</div>
+        <div class="letter-kicker">for <span id="letter-to">for you</span></div>
+        <h2 id="letter-open" class="letter-heading">Real flowers die. These don't.</h2>
+        <p id="letter-body" class="letter-body"></p>
+        <div id="letter-close" class="letter-closing">Yours, forever.</div>
+        <div class="letter-sign">crafted with ♥ by @bhas_krrr</div>
+        <button id="letter-share-btn" class="share-btn" type="button">Send This Bouquet Link</button>
+      </div>
+    </div>
+
+    <!-- In-app toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- WebGL fallback -->
+    <div id="webgl-fallback" class="webgl-fallback" hidden>
+      <div class="fallback-card">
+        <p class="fallback-title">3D View Unavailable</p>
+        <p class="fallback-body">Your browser could not initialize WebGL for this interactive bouquet by @bhas_krrr. Please try opening this link in Chrome, Safari, or another WebGL-enabled browser.</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
