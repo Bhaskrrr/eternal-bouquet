@@ -155,13 +155,18 @@ const SHARED_MOTION_GLSL = /* glsl */ `
       p.y += swAmt * (0.28 + 0.22 * sin(phase * 2.1));
     }
 
-    // Romantic radial Heartbeat wave originating from hero center rose
+    // Romantic double-beat "lub-dub" Heartbeat wave originating from hero center rose
+    float pt = clamp(uPulse, 0.0, 1.0);
+    float d1 = (pt - 0.14) / 0.075;
+    float d2 = (pt - 0.30) / 0.085;
+    float d3 = (pt - 0.62) / 0.075;
+    float d4 = (pt - 0.78) / 0.085;
+    float beat = clamp(exp(-(d1*d1)) + exp(-(d2*d2))*0.78 + exp(-(d3*d3)) + exp(-(d4*d4))*0.78, 0.0, 1.25);
     float dHero = length(pos - vec3(0.0, 0.55, 0.55));
-    float heartWave = sin(uPulse * 6.2831853 - dHero * 1.85) * 0.5 + 0.5;
-    float heartEnv = sin(clamp(uPulse, 0.0, 1.0) * 3.14159265);
-    float pulseAmt = pow(heartWave, 2.2) * heartEnv;
+    float ripple = exp(-max(0.0, dHero - pt * 2.2) * 0.65);
+    float pulseAmt = beat * (0.45 + 0.55 * ripple);
     vec3 outDir = normalize(pos - vec3(0.0, 0.22, 0.0) + vec3(0.0001));
-    p += outDir * pulseAmt * (kind < 2.5 ? 0.038 : 0.015) * rev;
+    p += outDir * pulseAmt * (kind < 1.5 ? 0.115 : (kind < 2.5 ? 0.068 : 0.025)) * rev;
     outPulseGlow = pulseAmt;
 
     // Localized click/tap Gust ripple
@@ -920,7 +925,7 @@ export function createAuraMaterial(themeUniforms) {
       void main() {
         vec2 d = (vUv - 0.5) * vec2(1.06, 1.0);
         float r = length(d) * 2.0;
-        float breathe = 0.92 + 0.08 * sin(uTime * 0.95) + sin(clamp(uPulse, 0.0, 1.0) * 3.14159) * 0.28;
+        float breathe = 0.92 + 0.08 * sin(uTime * 0.95) + sin(clamp(uPulse, 0.0, 1.0) * 3.14159) * 0.62;
         float inner = exp(-r * r * 3.2) * 0.34 * breathe * uAuraScale;
         float outer = exp(-r * r * 1.15) * 0.24 * uAuraScale;
         vec3 col = uAura * inner + uAuraDeep * outer;
@@ -964,9 +969,10 @@ export function createStageHaloMaterial(themeUniforms) {
       void main() {
         float r = length(vUv - 0.5) * 2.0;
         float pulse = sin(clamp(uPulse, 0.0, 1.0) * 3.14159);
-        float glow = exp(-r * r * 5.2) * (0.20 + 0.08 * pulse);
-        float dRing = (r - 0.42 - 0.03 * sin(uTime * 0.9)) * 18.0;
-        float ring = exp(-(dRing * dRing)) * (0.14 + 0.14 * pulse);
+        float expandR = 0.42 + uPulse * 0.36;
+        float glow = exp(-r * r * 4.8) * (0.18 + 0.26 * pulse);
+        float dRing = (r - expandR - 0.03 * sin(uTime * 0.9)) * 16.0;
+        float ring = exp(-(dRing * dRing)) * (0.14 + 0.45 * pulse);
         vec3 col = uAura * glow + uTrimCol * ring;
         float alpha = clamp(glow + ring, 0.0, 0.55) * smoothstep(1.0, 0.55, r);
         gl_FragColor = vec4(col, alpha);
@@ -1035,6 +1041,189 @@ export function createBokehMaterial(themeUniforms) {
         if (m < 0.02) discard;
         vec3 col = mix(uRoseOuter, uTrimCol, vTint) * mix(1.25, 0.72, vSoft);
         gl_FragColor = vec4(col, m * vAlpha * mix(1.0, 0.42, vSoft));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+}
+
+/**
+ * Iridescent 3D Articulated Butterfly Shader!
+ * Smooth wing-flap kinematics (faster upbeat + gentle glide), stained-glass translucent veins,
+ * velvety dark rim, pearlescent border spots & Fresnel iridescent shimmer.
+ */
+export function createButterflyMaterial(themeUniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uBfColA: { value: themeUniforms.uRoseMid.value.clone() },
+      uBfColB: { value: themeUniforms.uTulipTip.value.clone() },
+      uBfEdge: { value: new THREE.Color('#1e0e18') },
+      uBfDot:  { value: new THREE.Color('#fff4eb') },
+      uTime:   { value: 0 },
+      uFlapFreq: { value: 7.8 },
+      uFlapAmp:  { value: 0.95 },
+      uPhase:    { value: 0 },
+      uBloom:    { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSide;
+      attribute float aPart;
+
+      uniform float uTime;
+      uniform float uFlapFreq;
+      uniform float uFlapAmp;
+      uniform float uPhase;
+      uniform float uBloom;
+
+      varying vec2 vUv;
+      varying float vPart;
+      varying float vSide;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+
+      void main() {
+        vec3 p = position;
+        vec3 n = normal;
+
+        if (aPart < 1.5 && abs(aSide) > 0.5) {
+          // Asymmetric organic butterfly wingbeat with soft hover glide!
+          float raw = sin(uTime * uFlapFreq + uPhase);
+          float lag = aPart > 0.5 ? -0.24 : 0.0;
+          float beat = sin(uTime * uFlapFreq + uPhase + lag);
+          float flap = (beat * 0.78 + sin(beat * 1.4) * 0.22) * uFlapAmp + 0.16;
+          float ang = -aSide * flap * (aPart > 0.5 ? 0.88 : 1.0);
+          float cs = cos(ang), sn = sin(ang);
+          // Slight wing flexing along span for lifelike silk flutter
+          float flex = abs(p.x) * raw * 0.09;
+          float px = p.x * cs - p.y * sn;
+          float py = p.x * sn + p.y * cs + flex;
+          p.x = px;
+          p.y = py;
+          n = vec3(n.x * cs - n.y * sn, n.x * sn + n.y * cs, n.z);
+        }
+
+        float emerge = smoothstep(0.35, 0.95, uBloom);
+        p *= emerge;
+
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vUv = uv;
+        vPart = aPart;
+        vSide = aSide;
+        vNormalV = normalize(normalMatrix * n);
+        vViewPos = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uBfColA;
+      uniform vec3 uBfColB;
+      uniform vec3 uBfEdge;
+      uniform vec3 uBfDot;
+      uniform float uTime;
+      uniform float uPhase;
+      uniform float uBloom;
+
+      varying vec2 vUv;
+      varying float vPart;
+      varying float vSide;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+
+      void main() {
+        float emerge = smoothstep(0.35, 0.95, uBloom);
+        if (emerge < 0.04) discard;
+
+        vec3 n = normalize(vNormalV);
+        if (!gl_FrontFacing) n = -n;
+        vec3 v = normalize(vViewPos);
+        float ndv = clamp(dot(n, v), 0.0, 1.0);
+        float irid = pow(1.0 - ndv, 1.85);
+
+        if (vPart > 1.5) {
+          // Velvety slender body & antennae
+          gl_FragColor = vec4(uBfEdge * (1.2 + irid * 0.8), emerge);
+          return;
+        }
+
+        float span = vUv.x;
+        float chord = vUv.y;
+
+        // Branching delicate dark chitin wing veins radiating from thorax
+        float fanAngle = atan(chord - 0.35, span + 0.14);
+        float veins = pow(max(0.0, sin(fanAngle * 14.0)), 18.0) * smoothstep(0.05, 0.30, span);
+        float dcv = (span - 0.56) * 26.0;
+        float crossVein = exp(-(dcv * dcv)) * 0.45;
+        float veinMask = clamp(veins * 0.72 + crossVein * 0.5, 0.0, 1.0);
+
+        // Luminous iridescent gradient across wing scales
+        vec3 wingBase = mix(uBfColA, uBfColB, smoothstep(0.08, 0.78, span) * 0.75 + irid * 0.45);
+        wingBase += uBfColB * (sin(uTime * 3.0 + uPhase + span * 4.0) * 0.10 + irid * 0.45);
+
+        // Crisp dark scalloped outer border framing tiny pearlescent rim dots!
+        float border = smoothstep(0.76, 0.96, span) + smoothstep(0.84, 0.98, abs(chord - 0.5) * 2.0) * 0.55;
+        float edgeMask = clamp(border, 0.0, 1.0);
+        float ddw = (span - 0.88) * 18.0;
+        float dotWave = pow(max(0.0, cos((chord * 6.5 - 0.5) * 3.14159)), 12.0) * exp(-(ddw * ddw));
+
+        vec3 col = mix(wingBase, uBfEdge * 1.15, max(edgeMask * 0.88, veinMask * 0.78));
+        col = mix(col, uBfDot * 1.35, clamp(dotWave * 1.1, 0.0, 1.0));
+
+        // Soft backlit glow so butterflies catch UnrealBloom softly like living lanterns!
+        float backlit = 0.65 + 0.55 * (1.0 - ndv);
+        float alpha = mix(0.82, 0.98, edgeMask) * emerge;
+        gl_FragColor = vec4(col * backlit, alpha);
+      }
+    `,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+}
+
+/**
+ * Shimmering golden fairy-dust sparkle trail trailing softly behind each butterfly!
+ */
+export function createButterflyTrailMaterial(themeUniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTrimCol: themeUniforms.uTrimCol,
+      uRoseOuter: themeUniforms.uRoseOuter,
+      uTime: { value: 0 },
+      uBloom: { value: 1 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aLag;
+      uniform float uTime;
+      uniform float uBloom;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      varying float vLag;
+
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(-mv.z, 1.0);
+        float tw = 0.55 + 0.45 * sin(uTime * 5.0 + aLag * 24.0);
+        gl_PointSize = clamp((1.0 - aLag * 0.65) * uPixelRatio * 20.0 * tw / dist, 1.2, 9.0);
+        vAlpha = (1.0 - aLag) * smoothstep(0.45, 0.98, uBloom) * 0.78 * tw;
+        vLag = aLag;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTrimCol;
+      uniform vec3 uRoseOuter;
+      varying float vAlpha;
+      varying float vLag;
+
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float m = smoothstep(0.5, 0.04, d);
+        if (m < 0.03) discard;
+        vec3 col = mix(uTrimCol, uRoseOuter, vLag) * 1.45;
+        gl_FragColor = vec4(col, m * vAlpha);
       }
     `,
     transparent: true,

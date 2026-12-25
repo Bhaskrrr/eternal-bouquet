@@ -16,9 +16,31 @@ export const GLYPH_INDEX = Object.fromEntries(
 );
 
 export const RENDER_MODES = [
-  { id: 'hybrid',    value: 1, label: 'Hybrid' },
-  { id: 'realistic', value: 0, label: 'Realistic' },
-  { id: 'ascii',     value: 2, label: 'ASCII' },
+  { id: 'hybrid',    value: 1, label: 'Hybrid',    short: 'Hybrid' },
+  { id: 'realistic', value: 0, label: 'Realistic', short: 'Real' },
+  { id: 'ascii',     value: 2, label: 'ASCII',     short: 'ASCII' },
+];
+
+export const WRAP_STYLES = {
+  ivory:    { id: 'ivory',    label: 'Ivory Silk', hi: null,      lo: null,      velvet: null },
+  blush:    { id: 'blush',    label: 'Blush Silk', hi: '#f2dae4', lo: '#a37e8f', velvet: '#2b1821' },
+  smoked:   { id: 'smoked',   label: 'Smoked',     hi: '#755c63', lo: '#261b20', velvet: '#140e11' },
+  obsidian: { id: 'obsidian', label: 'Obsidian',   hi: '#3a343d', lo: '#120f14', velvet: '#08060a' },
+};
+export const WRAP_ORDER = ['ivory', 'blush', 'smoked', 'obsidian'];
+
+export const BUTTERFLY_STYLES = {
+  match:   { id: 'match',   label: 'Match',  a: null,      b: null,      edge: '#1e0e18', dot: '#fff4eb' },
+  monarch: { id: 'monarch', label: 'Gold',   a: '#ff962e', b: '#ffd978', edge: '#241206', dot: '#fff6e0' },
+  morpho:  { id: 'morpho',  label: 'Morpho', a: '#1c96ff', b: '#8af5ff', edge: '#061529', dot: '#ebfbff' },
+  opal:    { id: 'opal',    label: 'Opal',   a: '#eabfff', b: '#a8f2ff', edge: '#261e30', dot: '#ffffff' },
+};
+export const BUTTERFLY_ORDER = ['match', 'monarch', 'morpho', 'opal'];
+
+export const MOTION_MODES = [
+  { id: 'orbit', label: 'Orbit 360°' },
+  { id: 'sway',  label: 'Gentle Sway' },
+  { id: 'still', label: 'Still' },
 ];
 
 export const LIGHTING_MOODS = {
@@ -379,6 +401,12 @@ export function readInitialState() {
   const mode = RENDER_MODES.some((m) => m.id === rawMode) ? rawMode : 'hybrid';
   const rawMood = (params.get('mood') || 'obsidian').toLowerCase();
   const mood = LIGHTING_MOODS[rawMood] ? rawMood : 'obsidian';
+  const rawWrap = (params.get('wrap') || 'ivory').toLowerCase();
+  const wrap = WRAP_STYLES[rawWrap] ? rawWrap : 'ivory';
+  const rawBf = (params.get('bf') || 'match').toLowerCase();
+  const butterfly = BUTTERFLY_STYLES[rawBf] ? rawBf : 'match';
+  const rawMotion = (params.get('motion') || 'orbit').toLowerCase();
+  const motion = MOTION_MODES.some((m) => m.id === rawMotion) ? rawMotion : 'orbit';
   const tag = (params.get('to') || 'for you').trim().slice(0, 22) || 'for you';
   const opening =
     (params.get('open') || "Real flowers die. These don't.").trim().slice(0, 56);
@@ -386,15 +414,18 @@ export function readInitialState() {
     (params.get('close') || 'Yours, forever.').trim().slice(0, 42);
   const note = (params.get('note') || DEFAULT_LETTER).trim().slice(0, 280);
   const skipIntro = params.get('intro') === '0';
-  return { theme, mode, mood, tag, opening, closing, note, skipIntro };
+  return { theme, mode, mood, wrap, butterfly, motion, tag, opening, closing, note, skipIntro };
 }
 
-export function buildShareUrl({ theme, mode, mood, tag, opening, closing, note }) {
+export function buildShareUrl({ theme, mode, mood, wrap, butterfly, motion, tag, opening, closing, note }) {
   const url = new URL(window.location.href);
   url.search = '';
   if (theme && theme !== 'pink') url.searchParams.set('theme', theme);
   if (mode && mode !== 'hybrid') url.searchParams.set('mode', mode);
   if (mood && mood !== 'obsidian') url.searchParams.set('mood', mood);
+  if (wrap && wrap !== 'ivory') url.searchParams.set('wrap', wrap);
+  if (butterfly && butterfly !== 'match') url.searchParams.set('bf', butterfly);
+  if (motion && motion !== 'orbit') url.searchParams.set('motion', motion);
   if (tag && tag !== 'for you') url.searchParams.set('to', tag);
   if (opening && opening !== "Real flowers die. These don't.") {
     url.searchParams.set('open', opening);

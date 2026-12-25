@@ -6,10 +6,13 @@ An interactive, full-360° 3D botanical WebGL sculpture of **English garden rose
 - GitHub Pages: `https://bhaskrrr.github.io/eternal-bouquet/`
 
 ## Features
+- **Luminous V1 Aesthetic + Full Studio Controls**: Preserves the glowing dreamy bouquet look (ivory silk wrap, `1.08` exposure, soft bloom) while giving you live sliders for **Brightness** & **Glow**, 4 **Wrap Paper Tones** (`Ivory Silk`, `Blush Silk`, `Smoked`, `Obsidian`), and **Motion Modes** (`Orbit 360°`, `Gentle Sway`, `Still`).
+- **8 Sculpted 3D Iridescent Butterflies**: Articulated swallowtail/morpho butterflies with scalloped wings, veins, pearlescent edge dots, curved antennae, asymmetric wingbeats, and glittering fairy-dust trails! Switch styles (`Match`, `Gold`, `Morpho`, `Opal`), toggle visibility, hit **Flutter Boost (`F`)**, or tap any butterfly directly in 3D.
 - **3 Seamless Render Modes (Zero Rebuild)**:
-  - **Hybrid (default)**: Silky subsurface-scattered 3D petals & veined leaves kissed by glowing poetic micro-ASCII contours.
-  - **Realistic**: Pure botanical silk/velvet translucency, radial rose veins, Rembrandt tulip flame streaks, serrated rose leaflets with bronze edges, woven organza florist wrap + gilded trim, anisotropic satin ribbon bow, and glistening Fresnel dewdrops.
+  - **Hybrid (default)**: Luminous silky 3D petals & veined leaves kissed by glowing poetic micro-ASCII contours.
+  - **Realistic**: Pure botanical silk/velvet translucency, radial rose veins, Rembrandt tulip flame streaks, serrated rose leaflets, woven organza wrap + gilded trim, satin bow, and glistening Fresnel dewdrops.
   - **ASCII**: Classic obsidian velvet occlusion shells overlaid with razor-sharp contour-aligned monospace code poetry.
+- **Toggles & Polish**: Toggle **Butterflies**, **Falling petals**, **Bokeh & fireflies**, **Morning dewdrops**, **Dream palette cycle**, and **Captions**; shared flex mobile top bar; **Reset View (`R`)** button; frosted-rose flower-meaning whisper cards; fixed gift tag/letter header.
 - **Refined 3D Botanical Sculpture**: 9 English garden roses (cupped, heart-notched, ruffled petals) + 8 Dutch/Rembrandt tulips with 3D golden stamens & central pistil + 16 compound serrated rose leaf sprays (48 leaflets) + 8 silver-dollar eucalyptus sprigs + branched 5-petal gypsophila sprays + Korean layered matte-silk organza wrap with gilded piping + double-loop satin bow with V-notched swallowtail tails + 52 real 3D tumbling silk petals.
 - **Soft Romantic BGM (Web Audio API)**: Zero heavy audio files — instant load with lush convolution reverb and 3 selectable soundscapes: **Felt Piano**, **Music Box**, and **Starlight Pad**, plus gentle interactive chimes on flower taps, bloom, swirl, and pulse.
 - **New Bouquet Animations & Interactions**:

@@ -11,6 +11,11 @@ import {
   LIGHTING_MOODS,
   MOOD_ORDER,
   RENDER_MODES,
+  WRAP_STYLES,
+  WRAP_ORDER,
+  BUTTERFLY_STYLES,
+  BUTTERFLY_ORDER,
+  MOTION_MODES,
   CAMERA_PRESETS,
   CODER_HANDLE,
   DEFAULT_LETTER,
@@ -30,11 +35,16 @@ import {
   createAuraMaterial,
   createStageHaloMaterial,
   createBokehMaterial,
+  createButterflyMaterial,
+  createButterflyTrailMaterial,
 } from './shaders.js';
 import {
   buildBouquetGeometry,
   buildFallingPetalGeometry,
   buildBokehGeometry,
+  BUTTERFLY_ORBITS,
+  buildButterflyGeometry,
+  buildButterflyTrailGeometry,
 } from './geometry.js';
 
 const state = readInitialState();
@@ -99,6 +109,8 @@ function rgbStr(hex) {
 function renderCodePanel(stats) {
   const theme = THEMES[state.theme];
   const mood = LIGHTING_MOODS[state.mood];
+  const wrap = WRAP_STYLES[state.wrap];
+  const bf = BUTTERFLY_STYLES[state.butterfly];
   const esc = (str) =>
     String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const lines = [
@@ -106,13 +118,14 @@ function renderCodePanel(stats) {
     `<span class="code-kw">CODER</span>         = <span class="code-str">"${CODER_HANDLE}"</span>`,
     `<span class="code-kw">RECIPIENT</span>     = <span class="code-str">"${esc(state.tag)}"</span>`,
     `<span class="code-kw">RENDER_MODE</span>   = <span class="code-str">"${state.mode}"</span>  <span class="code-cmt"># hybrid | realistic | ascii</span>`,
+    `<span class="code-kw">WRAP_STYLE</span>    = <span class="code-str">"${wrap.id}"</span>  <span class="code-cmt"># ${wrap.label}</span>`,
+    `<span class="code-kw">BUTTERFLIES</span>   = <span class="code-num">${BUTTERFLY_ORBITS.length}</span>  <span class="code-cmt"># style="${bf.id}"</span>`,
     `<span class="code-kw">LIGHT_MOOD</span>    = <span class="code-str">"${mood.id}"</span>  <span class="code-cmt"># ${mood.label}</span>`,
     `<span class="code-kw">ACCENT_THEME</span>  = <span class="code-str">"${theme.id}"</span>  <span class="code-cmt"># ${theme.label}</span>`,
     ``,
     `<span class="code-cmt"># Sculpted 360° Botanical Composition</span>`,
-    `<span class="code-kw">ROSES</span>         = <span class="code-num">9</span>     <span class="code-cmt"># 7 garden + 2 buds (notched ruffled petals)</span>`,
-    `<span class="code-kw">TULIPS</span>        = <span class="code-num">8</span>     <span class="code-cmt"># Rembrandt goblets + 3D stamens &amp; pistil</span>`,
-    `<span class="code-kw">FOLIAGE</span>       = <span class="code-num">16</span>    <span class="code-cmt"># compound serrated sprays + 8 eucalyptus</span>`,
+    `<span class="code-kw">ROSES</span>         = <span class="code-num">9</span>     <span class="code-cmt"># David Austin garden + buds</span>`,
+    `<span class="code-kw">TULIPS</span>        = <span class="code-num">8</span>     <span class="code-cmt"># Rembrandt goblets + 3D stamens</span>`,
     `<span class="code-kw">DEWDROPS</span>      = <span class="code-num">${stats.dewCount}</span>    <span class="code-cmt"># Fresnel water droplets</span>`,
     `<span class="code-kw">SHELL_TRIS</span>    = <span class="code-num">${stats.shellTriangles.toLocaleString()}</span>`,
     `<span class="code-kw">GLYPHS</span>        = <span class="code-num">${stats.glyphCount.toLocaleString()}</span>`,
@@ -122,11 +135,10 @@ function renderCodePanel(stats) {
     `    <span class="code-str">"rose_core"</span>:  <span class="code-fn">${rgbStr(theme.roseCore)}</span>,`,
     `    <span class="code-str">"tulip_tip"</span>:  <span class="code-fn">${rgbStr(theme.tulipTip)}</span>,`,
     `    <span class="code-str">"eucalyptus"</span>: <span class="code-fn">${rgbStr(theme.eucaLight)}</span>,`,
-    `    <span class="code-str">"wrap_trim"</span>:  <span class="code-fn">${rgbStr(theme.trimCol)}</span>,`,
     `    <span class="code-str">"satin_bow"</span>:  <span class="code-fn">${rgbStr(theme.ribbonHi)}</span>,`,
     `}`,
     ``,
-    `<span class="code-cmt"># Tap any flower for its meaning · flip 180° for tag back ♥</span>`,
+    `<span class="code-cmt"># Tap a flower, tag, or butterfly ♥</span>`,
   ];
   codeContent.innerHTML = lines.join('\n');
 }
@@ -151,7 +163,9 @@ function initScene() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  // Preserve V1's beloved luminous exposure by default (user-tunable via Brightness slider!)
+  let baseExposure = 1.08;
+  renderer.toneMappingExposure = baseExposure;
 
   const scene = new THREE.Scene();
   const activeTheme = THEMES[state.theme];
@@ -163,8 +177,9 @@ function initScene() {
 
   function heroDistanceScale() {
     const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-    if (aspect < 0.72) return 1.38;
-    if (aspect < 1.0) return 1.18;
+    if (aspect < 0.58) return 1.56;
+    if (aspect < 0.76) return 1.42;
+    if (aspect < 1.0) return 1.20;
     return 1.0;
   }
 
@@ -181,25 +196,29 @@ function initScene() {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
-  controls.enablePan = true;
-  controls.screenSpacePanning = true;
-  controls.minDistance = 1.35;
-  controls.maxDistance = 13.5;
-  controls.maxPolarAngle = Math.PI * 0.94;
+  controls.enablePan = false;
+  controls.zoomSpeed = 0.72;
+  controls.minDistance = 1.85;
+  controls.maxDistance = 10.2 * heroDistanceScale();
+  controls.maxPolarAngle = Math.PI * 0.92;
   controls.minPolarAngle = 0.08;
-  controls.autoRotate = !prefersReducedMotion && !params.has('view');
+  controls.autoRotate = !prefersReducedMotion && state.motion === 'orbit' && !params.has('view');
   controls.autoRotateSpeed = 0.58;
   controls.target.set(...initialPreset.target);
   controls.update();
 
-  // Soft cinematic bloom tuned per render mode
+  let motionMode = params.has('view') ? 'still' : (prefersReducedMotion ? 'still' : state.motion);
+  let swayPhase = 0;
+
+  // V1 soft luminous bloom by default (user-tunable via Glow slider!)
+  let glowSliderVal = 0.28;
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(dpr);
   composer.setSize(window.innerWidth, window.innerHeight);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.26,
+    glowSliderVal,
     0.52,
     0.72
   );
@@ -214,6 +233,15 @@ function initScene() {
   let targetRenderMode = modeEntry.value;
   themeUniforms.uRenderMode.value = modeEntry.value;
 
+  function applyWrapStyle(wrapId) {
+    const w = WRAP_STYLES[wrapId] || WRAP_STYLES.ivory;
+    const th = THEMES[state.theme];
+    themeUniforms.uWrapHi.value.set(w.hi || th.wrapHi);
+    themeUniforms.uWrapLo.value.set(w.lo || th.wrapLo);
+    themeUniforms.uWrapVelvet.value.set(w.velvet || th.wrapVelvet);
+  }
+  applyWrapStyle(state.wrap);
+
   // Back radial aura billboard
   const auraGeo = new THREE.PlaneGeometry(13.5, 13.5);
   const auraMat = createAuraMaterial(themeUniforms);
@@ -222,7 +250,7 @@ function initScene() {
   auraMesh.position.set(0, 0.35, -2.8);
   scene.add(auraMesh);
 
-  // Subtle floor reflection halo ring hovering underneath bouquet base
+  // Subtle floor reflection halo ring
   const stageHaloGeo = new THREE.PlaneGeometry(4.6, 4.6);
   stageHaloGeo.rotateX(-Math.PI / 2);
   const stageHaloMat = createStageHaloMaterial(themeUniforms);
@@ -266,8 +294,69 @@ function initScene() {
   scene.add(fallingMesh);
   scene.add(bokehPoints);
 
-  // --- CPU-simulated Interactive Petal Burst Pool (triggered on flower click or Shower button!) ---
-  const BURST_MAX = 84;
+  // --- 8 Sculpted Iridescent 3D Butterflies + Shimmering Fairy-Dust Trails! ---
+  const bfGroup = new THREE.Group();
+  scene.add(bfGroup);
+
+  const bfGeo = buildButterflyGeometry();
+  const bfMats = [];
+  const bfMeshes = [];
+  const rayTargets = [];
+
+  BUTTERFLY_ORBITS.forEach((orb, idx) => {
+    const mat = createButterflyMaterial(themeUniforms);
+    mat.uniforms.uFlapFreq.value = orb.flap;
+    mat.uniforms.uPhase.value = orb.phase;
+    const mesh = new THREE.Mesh(bfGeo, mat);
+    mesh.scale.setScalar(orb.scale);
+    mesh.userData = { type: 'butterfly', index: idx };
+    bfGroup.add(mesh);
+    bfMats.push(mat);
+    bfMeshes.push(mesh);
+    rayTargets.push(mesh);
+  });
+
+  const bfTrailPer = 18;
+  const bfTrailGeo = buildButterflyTrailGeometry(bfTrailPer);
+  const bfTrailMat = createButterflyTrailMaterial(themeUniforms);
+  const bfTrailPoints = new THREE.Points(bfTrailGeo, bfTrailMat);
+  bfTrailPoints.frustumCulled = false;
+  scene.add(bfTrailPoints);
+
+  const bfTrailPos = bfTrailGeo.attributes.position.array;
+  const bfTrailLag = bfTrailGeo.attributes.aLag.array;
+  const bfTrailIdx = bfTrailGeo.attributes.aBfIndex.array;
+  const bfTrailJit = bfTrailGeo.attributes.aJitter.array;
+
+  function applyButterflyStyle(styleId) {
+    const st = BUTTERFLY_STYLES[styleId] || BUTTERFLY_STYLES.match;
+    const th = THEMES[state.theme];
+    bfMats.forEach((mat) => {
+      mat.uniforms.uBfColA.value.set(st.a || th.roseMid);
+      mat.uniforms.uBfColB.value.set(st.b || th.tulipTip);
+      mat.uniforms.uBfEdge.value.set(st.edge);
+      mat.uniforms.uBfDot.value.set(st.dot);
+    });
+  }
+  applyButterflyStyle(state.butterfly);
+
+  // Orbit position helper shared by butterflies and fairy-dust trails
+  const _bfNext = new THREE.Vector3();
+  function evalButterflyPos(orb, t, boost, out) {
+    const a = t * orb.speed + orb.phase;
+    const radialBoost = 1.0 + boost * 0.32;
+    out.set(
+      Math.cos(a) * orb.rx * radialBoost + Math.sin(a * 2.0 + orb.phase) * 0.22,
+      orb.baseY + Math.sin(a * 2.0) * orb.ampY + boost * 0.42 + Math.cos(t * 1.1 + orb.phase) * 0.14,
+      Math.sin(a) * orb.rz * radialBoost + Math.cos(a * 2.0 - orb.phase) * 0.18
+    );
+    return out;
+  }
+
+  let flutterBoost = 0;
+
+  // --- CPU-simulated Delicate Silk Petal Burst Pool ---
+  const BURST_MAX = 96;
   const burstBase = fallingGeo.clone();
   const burstGeo = new THREE.BufferGeometry();
   burstGeo.index = burstBase.index;
@@ -277,7 +366,7 @@ function initScene() {
   const burstMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(activeTheme.roseMid),
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.80,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -294,7 +383,7 @@ function initScene() {
       vel: new THREE.Vector3(),
       rot: new THREE.Euler(),
       rotVel: new THREE.Vector3(),
-      scale: 0.14,
+      scale: 0.08,
       color: new THREE.Color(),
     });
     _dummy.scale.setScalar(0);
@@ -333,15 +422,14 @@ function initScene() {
       p.vel.set(Math.cos(ang) * Math.cos(el) * sp, Math.sin(el) * sp + 0.5, Math.sin(ang) * Math.cos(el) * sp);
       p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       p.rotVel.set((Math.random() - 0.5) * 3.8, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 4.2);
-      p.scale = 0.11 + Math.random() * 0.11;
+      p.scale = 0.055 + Math.random() * 0.050;
       p.color.copy(palette[Math.floor(Math.random() * palette.length)]);
       burstMesh.setColorAt((burstCursor - 1) % BURST_MAX, p.color);
     }
     if (burstMesh.instanceColor) burstMesh.instanceColor.needsUpdate = true;
   }
 
-  // --- Raycast Hit Proxies for Interactive Flower Inspection & Gift Tag Click ---
-  const rayTargets = [];
+  // --- Raycast Hit Proxies for Flowers & Gift Tag ---
   const proxyGeo = new THREE.SphereGeometry(1, 8, 8);
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
   hitTargets.forEach((ht) => {
@@ -353,7 +441,7 @@ function initScene() {
     rayTargets.push(m);
   });
 
-  // --- 3D Hanging Gift Tag (Front: recipient name, Back: @bhas_krrr) ---
+  // --- 3D Hanging Gift Tag ---
   const tagPivot = new THREE.Group();
   tagPivot.position.set(0.05, -1.06, 0.40);
   bouquetGroup.add(tagPivot);
@@ -467,7 +555,7 @@ function initScene() {
     trackRow.appendChild(btn);
   });
 
-  // --- Animation States (Bloom, Swirl, Heartbeat Pulse, Gust Ripple) ---
+  // --- Animation States ---
   let bloomProgress = state.skipIntro || prefersReducedMotion ? 1.0 : 0.0;
   let introActive = !(state.skipIntro || prefersReducedMotion);
   let introTime = 0;
@@ -477,13 +565,29 @@ function initScene() {
   let userInteracted = false;
   let showCaptions = true;
   let zenMode = false;
+  let dreamCycle = false;
+  let cycleAccum = 0;
   let camTween = null;
+
+  function applyMotionMode(modeId) {
+    motionMode = modeId;
+    state.motion = modeId;
+    controls.autoRotate = modeId === 'orbit';
+    const active = modeId !== 'still';
+    btnAuto.classList.toggle('is-active', active);
+    btnAuto.setAttribute('aria-pressed', String(active));
+    motionRow.querySelectorAll('.chip').forEach((el) => {
+      el.classList.toggle('is-active', el.dataset.motion === modeId);
+    });
+  }
 
   function flyToPreset(name) {
     const preset = CAMERA_PRESETS[name];
     if (!preset) return;
     const s = name === 'hero' ? heroDistanceScale() : 1.0;
     introActive = false;
+    if (name !== 'hero' && motionMode === 'sway') applyMotionMode('still');
+    else if (name === 'hero') swayPhase = 0;
     camTween = {
       t: 0,
       dur: 0.92,
@@ -511,11 +615,9 @@ function initScene() {
   }
 
   function triggerSwirl() {
-    if (prefersReducedMotion) {
-      showToast('Reduced motion enabled');
-      return;
-    }
+    if (prefersReducedMotion) return;
     swirlTimer = 0.0;
+    flutterBoost = 1.0;
     audio.playSwirlWhoosh();
     spawnPetalBurst(new THREE.Vector3(0, 0.5, 0.2), 28, 1.45);
     showToast('Petal vortex swirl');
@@ -525,17 +627,26 @@ function initScene() {
     if (prefersReducedMotion) return;
     pulseTimer = 0.0;
     audio.playHeartbeatChord();
+    setTimeout(() => { if (pulseTimer >= 0) audio.playHeartbeatChord(); }, 1150);
     showToast('Heartbeat pulse ♥');
   }
 
   function triggerShower() {
-    const origin = new THREE.Vector3(0, 1.15, 0.35);
-    spawnPetalBurst(origin, 42, 2.05);
+    spawnPetalBurst(new THREE.Vector3(0, 1.15, 0.35), 42, 2.0);
     audio.playFlowerChime();
     showToast('Petal shower');
   }
 
-  // --- Pointer Tap Raycasting (Flower Whispers + Gift Tag -> Love Letter!) ---
+  function triggerFlutter() {
+    flutterBoost = 1.0;
+    audio.playSwirlWhoosh();
+    bfMeshes.forEach((m, i) => {
+      if (i % 2 === 0) spawnPetalBurst(m.position, 6, 1.05);
+    });
+    showToast('Butterflies fluttering ✦');
+  }
+
+  // --- Pointer Tap Raycasting (Flower Whispers, Tag Letter, Butterfly Flutter!) ---
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   let downX = 0;
@@ -548,9 +659,7 @@ function initScene() {
   });
 
   canvas.addEventListener('pointerup', (e) => {
-    const move = Math.hypot(e.clientX - downX, e.clientY - downY);
-    if (move > 8) return; // was an orbit drag, not a tap
-
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
     const rect = canvas.getBoundingClientRect();
     pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -562,12 +671,17 @@ function initScene() {
     if (hit.userData.type === 'tag') {
       openLetterModal();
       audio.playFlowerChime();
+    } else if (hit.userData.type === 'butterfly') {
+      flutterBoost = 1.0;
+      spawnPetalBurst(hit.position, 14, 1.25);
+      audio.playFlowerChime();
+      showWhisper('Silk Butterfly', 'A quiet wish carried softly across every bloom.');
     } else if (hit.userData.type === 'flower') {
       const worldP = new THREE.Vector3();
       hit.getWorldPosition(worldP);
       themeUniforms.uGustPos.value.copy(hit.userData.localPos);
       gustStrength = 1.0;
-      spawnPetalBurst(worldP, 20, 1.55);
+      spawnPetalBurst(worldP, 18, 1.45);
       audio.playFlowerChime();
       showWhisper(hit.userData.info.title, hit.userData.info.meaning);
     }
@@ -576,13 +690,14 @@ function initScene() {
   controls.addEventListener('start', () => {
     introActive = false;
     camTween = null;
+    if (motionMode === 'sway') applyMotionMode('still');
     if (!userInteracted) {
       userInteracted = true;
       gestureHint.classList.remove('is-visible');
     }
   });
 
-  // --- Captions & Love Letter Modal ---
+  // --- Captions & Love Letter Modal (fixes "FOR FOR YOU"!) ---
   const letterModal = document.getElementById('letter-modal');
   const letterTo = document.getElementById('letter-to');
   const letterOpen = document.getElementById('letter-open');
@@ -592,7 +707,8 @@ function initScene() {
   function updateCaptions() {
     openingEl.textContent = state.opening;
     closingEl.textContent = state.closing;
-    letterTo.textContent = state.tag || 'for you';
+    const rawTag = (state.tag || 'for you').trim();
+    letterTo.textContent = /^for\s+/i.test(rawTag) ? rawTag : `for ${rawTag}`;
     letterOpen.textContent = state.opening;
     letterBody.textContent = state.note || DEFAULT_LETTER;
     letterClose.textContent = state.closing;
@@ -619,7 +735,7 @@ function initScene() {
     if (e.target === letterModal) closeLetterModal();
   });
 
-  // --- Render Mode Switcher (Hybrid / Realistic / ASCII) ---
+  // --- Mode Switcher ---
   const modeBar = document.getElementById('mode-bar');
   function selectMode(id) {
     const found = RENDER_MODES.find((m) => m.id === id);
@@ -642,17 +758,18 @@ function initScene() {
     btn.className = `mode-pill${m.id === state.mode ? ' is-active' : ''}`;
     btn.dataset.mode = m.id;
     btn.setAttribute('aria-pressed', String(m.id === state.mode));
-    btn.textContent = m.label;
+    btn.innerHTML = `<span class="label-full">${m.label}</span><span class="label-short">${m.short}</span>`;
     btn.addEventListener('click', () => selectMode(m.id));
     modeBar.appendChild(btn);
   });
 
-  // --- UI Panels & Controls ---
+  // --- Wire UI Controls ---
   const btnReplay = document.getElementById('btn-replay');
   const btnSwirl = document.getElementById('btn-swirl');
   const btnPulse = document.getElementById('btn-pulse');
   const btnShower = document.getElementById('btn-shower');
   const btnAuto = document.getElementById('btn-autorotate');
+  const btnReset = document.getElementById('btn-reset');
   const btnCustomize = document.getElementById('btn-customize');
   const btnCode = document.getElementById('btn-code');
   const btnSnapshot = document.getElementById('btn-snapshot');
@@ -663,11 +780,20 @@ function initScene() {
   const panelCode = document.getElementById('panel-code');
   const swatchesEl = document.getElementById('theme-swatches');
   const moodRow = document.getElementById('mood-row');
+  const wrapRow = document.getElementById('wrap-row');
+  const bfRow = document.getElementById('butterfly-row');
+  const motionRow = document.getElementById('motion-row');
+  const inputExposure = document.getElementById('input-exposure');
+  const inputGlow = document.getElementById('input-glow');
   const inputTag = document.getElementById('input-tag');
   const inputOpening = document.getElementById('input-opening');
   const inputClosing = document.getElementById('input-closing');
   const inputNote = document.getElementById('input-note');
+  const toggleButterflies = document.getElementById('toggle-butterflies');
   const togglePetals = document.getElementById('toggle-petals');
+  const toggleBokeh = document.getElementById('toggle-bokeh');
+  const toggleDewdrops = document.getElementById('toggle-dewdrops');
+  const toggleCycle = document.getElementById('toggle-cycle');
   const toggleCaptions = document.getElementById('toggle-captions');
   const btnShare = document.getElementById('btn-share');
   const btnLetterShare = document.getElementById('letter-share-btn');
@@ -677,12 +803,35 @@ function initScene() {
   inputClosing.value = state.closing;
   inputNote.value = state.note;
 
-  function setAutoRotate(enabled) {
-    controls.autoRotate = enabled;
-    btnAuto.classList.toggle('is-active', enabled);
-    btnAuto.setAttribute('aria-pressed', String(enabled));
-  }
-  setAutoRotate(controls.autoRotate);
+  // Populate Motion selector
+  MOTION_MODES.forEach((mm) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${mm.id === motionMode ? ' is-active' : ''}`;
+    btn.dataset.motion = mm.id;
+    btn.textContent = mm.label;
+    btn.addEventListener('click', () => {
+      applyMotionMode(mm.id);
+      if (mm.id === 'sway') flyToPreset('hero');
+      showToast(`Motion · ${mm.label}`);
+    });
+    motionRow.appendChild(btn);
+  });
+  applyMotionMode(motionMode);
+
+  // Cycle Orbit -> Sway -> Still on dock button
+  btnAuto.addEventListener('click', () => {
+    const order = ['orbit', 'sway', 'still'];
+    const next = order[(order.indexOf(motionMode) + 1) % order.length];
+    applyMotionMode(next);
+    if (next === 'sway') flyToPreset('hero');
+    showToast(`Motion · ${MOTION_MODES.find((m) => m.id === next)?.label}`);
+  });
+
+  btnReset.addEventListener('click', () => {
+    flyToPreset('hero');
+    showToast('View reset');
+  });
 
   function togglePanel(panel, triggerBtn) {
     const opening = !panel.classList.contains('is-open');
@@ -726,11 +875,7 @@ function initScene() {
   btnSwirl.addEventListener('click', triggerSwirl);
   btnPulse.addEventListener('click', triggerHeartbeat);
   btnShower.addEventListener('click', triggerShower);
-  btnAuto.addEventListener('click', () => {
-    const next = !controls.autoRotate;
-    setAutoRotate(next);
-    showToast(next ? 'Auto-orbit on' : 'Auto-orbit paused');
-  });
+  document.getElementById('btn-flutter').addEventListener('click', triggerFlutter);
 
   function setZen(next) {
     zenMode = next;
@@ -744,12 +889,14 @@ function initScene() {
   btnZen.addEventListener('click', () => setZen(true));
   btnZenExit.addEventListener('click', () => setZen(false));
 
-  // Theme swatches (8 couture palettes)
-  function selectTheme(id) {
+  // Theme swatches
+  function selectTheme(id, silent = false) {
     if (!THEMES[id]) return;
     state.theme = id;
     const th = THEMES[id];
     applyThemeToUniforms(themeUniforms, th);
+    applyWrapStyle(state.wrap);
+    applyButterflyStyle(state.butterfly);
     updateCssTheme(th, LIGHTING_MOODS[state.mood]);
     refreshTagTextures();
     renderCodePanel(stats);
@@ -758,7 +905,7 @@ function initScene() {
       el.classList.toggle('is-active', active);
       el.setAttribute('aria-checked', String(active));
     });
-    audio.playFlowerChime();
+    if (!silent) audio.playFlowerChime();
   }
 
   THEME_ORDER.forEach((id) => {
@@ -772,6 +919,47 @@ function initScene() {
     btn.innerHTML = `<span class="swatch-dot" style="background:${th.swatch}"></span><span>${th.label}</span>`;
     btn.addEventListener('click', () => selectTheme(id));
     swatchesEl.appendChild(btn);
+  });
+
+  // Wrap Tone selector
+  WRAP_ORDER.forEach((id) => {
+    const w = WRAP_STYLES[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${id === state.wrap ? ' is-active' : ''}`;
+    btn.dataset.wrap = id;
+    btn.textContent = w.label;
+    btn.addEventListener('click', () => {
+      state.wrap = id;
+      applyWrapStyle(id);
+      renderCodePanel(stats);
+      wrapRow.querySelectorAll('.chip').forEach((el) => {
+        el.classList.toggle('is-active', el.dataset.wrap === id);
+      });
+      showToast(`Wrap · ${w.label}`);
+    });
+    wrapRow.appendChild(btn);
+  });
+
+  // Butterfly Style selector
+  BUTTERFLY_ORDER.forEach((id) => {
+    const bf = BUTTERFLY_STYLES[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${id === state.butterfly ? ' is-active' : ''}`;
+    btn.dataset.bf = id;
+    btn.textContent = bf.label;
+    btn.addEventListener('click', () => {
+      state.butterfly = id;
+      applyButterflyStyle(id);
+      renderCodePanel(stats);
+      bfRow.querySelectorAll('.chip').forEach((el) => {
+        el.classList.toggle('is-active', el.dataset.bf === id);
+      });
+      flutterBoost = 0.7;
+      showToast(`Butterflies · ${bf.label}`);
+    });
+    bfRow.appendChild(btn);
   });
 
   // Lighting mood chips
@@ -798,6 +986,15 @@ function initScene() {
     btn.textContent = md.label;
     btn.addEventListener('click', () => selectMood(id));
     moodRow.appendChild(btn);
+  });
+
+  // Brightness & Glow Sliders
+  inputExposure.addEventListener('input', () => {
+    baseExposure = parseFloat(inputExposure.value);
+    renderer.toneMappingExposure = baseExposure;
+  });
+  inputGlow.addEventListener('input', () => {
+    glowSliderVal = parseFloat(inputGlow.value);
   });
 
   inputTag.addEventListener('input', () => {
@@ -828,8 +1025,24 @@ function initScene() {
   });
 
   let floatTargetVis = 1.0;
+  toggleButterflies.addEventListener('change', () => {
+    const on = toggleButterflies.checked;
+    bfGroup.visible = on;
+    bfTrailPoints.visible = on;
+  });
   togglePetals.addEventListener('change', () => {
     floatTargetVis = togglePetals.checked ? 1.0 : 0.0;
+  });
+  toggleBokeh.addEventListener('change', () => {
+    bokehPoints.visible = toggleBokeh.checked;
+  });
+  toggleDewdrops.addEventListener('change', () => {
+    dewMesh.visible = toggleDewdrops.checked;
+  });
+  toggleCycle.addEventListener('change', () => {
+    dreamCycle = toggleCycle.checked;
+    cycleAccum = 0;
+    if (dreamCycle) showToast('Dream palette cycle on');
   });
   toggleCaptions.addEventListener('change', () => {
     showCaptions = toggleCaptions.checked;
@@ -858,7 +1071,7 @@ function initScene() {
   btnShare.addEventListener('click', copyShareLink);
   btnLetterShare.addEventListener('click', copyShareLink);
 
-  // High-DPI PNG Postcard Snapshot
+  // PNG Postcard Snapshot
   btnSnapshot.addEventListener('click', () => {
     try {
       composer.render();
@@ -869,7 +1082,6 @@ function initScene() {
       const ctx = out.getContext('2d');
       ctx.drawImage(src, 0, 0);
 
-      // Subtle poetic watermark stamp
       const scale = out.height / 900;
       ctx.textAlign = 'center';
       ctx.fillStyle = THEMES[state.theme].accentSoft;
@@ -903,6 +1115,7 @@ function initScene() {
     if (e.key === 's' || e.key === 'S') triggerSwirl();
     if (e.key === 'p' || e.key === 'P') triggerHeartbeat();
     if (e.key === 'g' || e.key === 'G') triggerShower();
+    if (e.key === 'f' || e.key === 'F') triggerFlutter();
     if (e.key === 'h' || e.key === 'H') setZen(!zenMode);
     if (e.key === 'm' || e.key === 'M') btnAudio.click();
     if (e.key === 'Escape') {
@@ -912,11 +1125,10 @@ function initScene() {
     }
     if (e.key === ' ') {
       e.preventDefault();
-      setAutoRotate(!controls.autoRotate);
+      btnAuto.click();
     }
   });
 
-  // Resize handler
   function onResize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -931,6 +1143,8 @@ function initScene() {
     glyphMat.uniforms.uPixelRatio.value = ratio;
     glyphMat.uniforms.uViewportHeight.value = h;
     bokehMat.uniforms.uPixelRatio.value = ratio;
+    bfTrailMat.uniforms.uPixelRatio.value = ratio;
+    controls.maxDistance = 10.2 * heroDistanceScale();
   }
   window.addEventListener('resize', onResize);
 
@@ -939,8 +1153,6 @@ function initScene() {
   timer.connect(document);
 
   const _viewDir = new THREE.Vector3();
-  const macroStartPos = new THREE.Vector3(0.06, 1.08, 2.28);
-  const macroStartTarget = new THREE.Vector3(0.02, 0.70, 0.36);
   const easeOutQuint = (t) => 1 - Math.pow(1 - t, 5);
   const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -961,25 +1173,37 @@ function initScene() {
     const dt = Math.min(timer.getDelta(), 0.05);
     const elapsed = timer.getElapsed();
 
-    // Opening Bloom choreography
+    // Optional Dream Palette Cycle
+    if (dreamCycle) {
+      cycleAccum += dt;
+      if (cycleAccum >= 7.5) {
+        cycleAccum = 0;
+        const nextIdx = (THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length;
+        selectTheme(THEME_ORDER[nextIdx], true);
+      }
+    }
+
+    // Crisp establishing 3/4 portrait intro pullback (zero blurry macro tangle!)
     if (introActive) {
       introTime += dt;
-      bloomProgress = Math.min(1.0, introTime / 4.8);
+      bloomProgress = Math.min(1.0, 0.14 + introTime / 4.2);
 
-      const camT = Math.min(1.0, Math.max(0.0, (introTime - 0.35) / 4.6));
+      const camT = Math.min(1.0, Math.max(0.0, introTime / 4.2));
       const e = easeInOutCubic(camT);
       const s = heroDistanceScale();
+      const startPos = new THREE.Vector3(0.45 * s, 0.92, 4.95 * s);
+      const startTarget = new THREE.Vector3(0.0, 0.06, 0.0);
       const endPos = new THREE.Vector3(
         CAMERA_PRESETS.hero.pos[0] * s,
         CAMERA_PRESETS.hero.pos[1],
         CAMERA_PRESETS.hero.pos[2] * s
       );
       const endTarget = new THREE.Vector3(...CAMERA_PRESETS.hero.target);
-      camera.position.lerpVectors(macroStartPos, endPos, e);
-      controls.target.lerpVectors(macroStartTarget, endTarget, e);
+      camera.position.lerpVectors(startPos, endPos, e);
+      controls.target.lerpVectors(startTarget, endTarget, e);
 
-      if (introTime > 3.6) captionBottom.classList.add('is-visible');
-      if (introTime >= 5.1) {
+      if (introTime > 2.8) captionBottom.classList.add('is-visible');
+      if (introTime >= 4.4) {
         introActive = false;
         bloomProgress = 1.0;
         if (!userInteracted) gestureHint.classList.add('is-visible');
@@ -988,53 +1212,84 @@ function initScene() {
       bloomProgress = Math.min(1.0, bloomProgress + dt * 0.65);
     }
 
-    // Swirl animation progression
     if (swirlTimer >= 0) {
       swirlTimer += dt / 3.8;
-      if (swirlTimer >= 1.0) {
-        swirlTimer = -1;
-        themeUniforms.uSwirl.value = 0.0;
-      } else {
-        themeUniforms.uSwirl.value = swirlTimer;
-      }
+      themeUniforms.uSwirl.value = swirlTimer >= 1.0 ? 0.0 : swirlTimer;
+      if (swirlTimer >= 1.0) swirlTimer = -1;
     }
 
-    // Heartbeat Pulse wave progression
     if (pulseTimer >= 0) {
-      pulseTimer += dt / 2.2;
-      if (pulseTimer >= 1.0) {
-        pulseTimer = -1;
-        themeUniforms.uPulse.value = 0.0;
-      } else {
-        themeUniforms.uPulse.value = pulseTimer;
-      }
+      pulseTimer += dt / 2.6;
+      themeUniforms.uPulse.value = pulseTimer >= 1.0 ? 0.0 : pulseTimer;
+      if (pulseTimer >= 1.0) pulseTimer = -1;
     }
 
-    // Localized click/tap Gust decay
     if (gustStrength > 0.001) {
       gustStrength = Math.max(0, gustStrength - dt * 1.15);
       themeUniforms.uGustStrength.value = gustStrength;
     }
 
-    // Smooth Render Mode transition (Hybrid <-> Realistic <-> ASCII)
+    if (flutterBoost > 0.001) {
+      flutterBoost = Math.max(0, flutterBoost - dt * 0.55);
+    }
+
+    // Smooth Render Mode transition preserving user's Glow slider offset!
     const curMode = themeUniforms.uRenderMode.value;
     const nextMode = curMode + (targetRenderMode - curMode) * Math.min(1, dt * 6.5);
     themeUniforms.uRenderMode.value = nextMode;
-    // Tune bloom gracefully: soft natural sheen for Realistic/Hybrid, richer neon glow for ASCII
-    bloomPass.strength = 0.21 + (nextMode / 2.0) * 0.22;
+    const modeBloomBias = (nextMode / 2.0) * 0.14 - 0.06;
+    bloomPass.strength = Math.max(0, glowSliderVal + modeBloomBias);
 
-    // Smooth camera preset transition
+    // Camera tween or gentle Sway
     if (camTween) {
       camTween.t += dt / camTween.dur;
       const e = easeOutQuint(Math.min(1, camTween.t));
       camera.position.lerpVectors(camTween.fromPos, camTween.toPos, e);
       controls.target.lerpVectors(camTween.fromTarget, camTween.toTarget, e);
       if (camTween.t >= 1) camTween = null;
+    } else if (motionMode === 'sway' && !introActive) {
+      swayPhase += dt * 0.36;
+      const dist = camera.position.distanceTo(controls.target);
+      const yaw = Math.sin(swayPhase) * 0.58;
+      const targetY = CAMERA_PRESETS.hero.pos[1] + Math.cos(swayPhase * 0.8) * 0.12;
+      const rXZ = Math.sqrt(Math.max(1.0, dist * dist - Math.pow(targetY - controls.target.y, 2)));
+      camera.position.x = controls.target.x + Math.sin(yaw) * rXZ;
+      camera.position.z = controls.target.z + Math.cos(yaw) * rXZ;
+      camera.position.y += (targetY - camera.position.y) * Math.min(1, dt * 2.5);
     }
 
     controls.update();
 
-    // Update interactive burst silk petals
+    // Animate 3D Butterflies & their shimmering golden fairy-dust trails!
+    if (bfGroup.visible) {
+      const bfTime = elapsed * (1.0 + flutterBoost * 0.65);
+      BUTTERFLY_ORBITS.forEach((orb, idx) => {
+        const mesh = bfMeshes[idx];
+        const mat = bfMats[idx];
+        evalButterflyPos(orb, bfTime, flutterBoost, mesh.position);
+        evalButterflyPos(orb, bfTime + 0.08, flutterBoost, _bfNext);
+        mesh.lookAt(_bfNext);
+        mesh.rotateZ(Math.sin(elapsed * 2.2 + orb.phase) * 0.22);
+        mat.uniforms.uTime.value = elapsed;
+        mat.uniforms.uFlapFreq.value = orb.flap * (1.0 + flutterBoost * 0.85);
+        mat.uniforms.uBloom.value = bloomProgress;
+      });
+
+      for (let k = 0; k < bfTrailLag.length; k++) {
+        const idx = bfTrailIdx[k];
+        const orb = BUTTERFLY_ORBITS[idx];
+        const tLag = bfTime - bfTrailLag[k] * 0.55;
+        evalButterflyPos(orb, tLag, flutterBoost, _bfNext);
+        bfTrailPos[k * 3] = _bfNext.x + bfTrailJit[k * 3];
+        bfTrailPos[k * 3 + 1] = _bfNext.y + bfTrailJit[k * 3 + 1];
+        bfTrailPos[k * 3 + 2] = _bfNext.z + bfTrailJit[k * 3 + 2];
+      }
+      bfTrailGeo.attributes.position.needsUpdate = true;
+      bfTrailMat.uniforms.uTime.value = elapsed;
+      bfTrailMat.uniforms.uBloom.value = bloomProgress;
+    }
+
+    // Update interactive silk petal burst pool
     let burstDirty = false;
     for (let i = 0; i < BURST_MAX; i++) {
       const p = burstState[i];
@@ -1048,28 +1303,28 @@ function initScene() {
         burstMesh.setMatrixAt(i, _dummy.matrix);
         continue;
       }
-      p.vel.y -= 0.72 * dt; // soft feather gravity
-      p.vel.x += Math.sin(elapsed * 2.2 + i) * 0.45 * dt;
-      p.vel.multiplyScalar(1 - dt * 0.45);
+      p.vel.y -= 0.58 * dt;
+      p.vel.x += Math.sin(elapsed * 4.5 + i) * 0.48 * dt;
+      p.vel.multiplyScalar(1 - dt * 0.52);
       p.pos.addScaledVector(p.vel, dt);
       p.rot.x += p.rotVel.x * dt;
       p.rot.y += p.rotVel.y * dt;
       p.rot.z += p.rotVel.z * dt;
-      const fade = 1 - Math.pow(p.life / p.maxLife, 1.8);
+      const lifeT = p.life / p.maxLife;
+      const fade = Math.sin(Math.min(1, lifeT * 5.0) * Math.PI * 0.5) * (1 - Math.pow(lifeT, 1.8));
       _dummy.position.copy(p.pos);
       _dummy.rotation.copy(p.rot);
-      _dummy.scale.setScalar(p.scale * (0.45 + 0.55 * fade));
+      _dummy.scale.setScalar(p.scale * fade);
       _dummy.updateMatrix();
       burstMesh.setMatrixAt(i, _dummy.matrix);
     }
     if (burstDirty) burstMesh.instanceMatrix.needsUpdate = true;
 
-    // Billboard ambient radial aura directly behind bouquet relative to camera
+    // Aura billboard
     camera.getWorldDirection(_viewDir);
     auraMesh.position.set(0, 0.28, 0).addScaledVector(_viewDir, 3.0);
     auraMesh.quaternion.copy(camera.quaternion);
 
-    // Subtle organic floating sway & pendulum tag physics
     if (!prefersReducedMotion) {
       bouquetGroup.position.y = 0.16 + Math.sin(elapsed * 0.85) * 0.045;
       tagCardGroup.rotation.z = -0.34 + Math.sin(elapsed * 1.45) * 0.068;
@@ -1077,7 +1332,6 @@ function initScene() {
       tagPivot.rotation.z = Math.sin(elapsed * 1.15) * 0.032;
     }
 
-    // Update shader clocks
     shellMat.uniforms.uTime.value = elapsed;
     shellMat.uniforms.uBloom.value = bloomProgress;
     glyphMat.uniforms.uTime.value = elapsed;
@@ -1095,7 +1349,6 @@ function initScene() {
     composer.render();
   });
 
-  // Teardown cleanup
   window.addEventListener('beforeunload', () => {
     renderer.setAnimationLoop(null);
     audio.dispose();
@@ -1110,6 +1363,8 @@ function initScene() {
     fallingGeo.dispose();
     burstGeo.dispose();
     bokehGeo.dispose();
+    bfGeo.dispose();
+    bfTrailGeo.dispose();
     auraGeo.dispose();
     stageHaloGeo.dispose();
     cordGeo.dispose();
@@ -1121,6 +1376,8 @@ function initScene() {
     fallingMat.dispose();
     burstMat.dispose();
     bokehMat.dispose();
+    bfMats.forEach((m) => m.dispose());
+    bfTrailMat.dispose();
     auraMat.dispose();
     stageHaloMat.dispose();
     proxyMat.dispose();

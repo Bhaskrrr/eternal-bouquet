@@ -1447,3 +1447,154 @@ export function buildBokehGeometry(count = 360) {
   geo.setAttribute('aTint', new THREE.BufferAttribute(tint, 1));
   return geo;
 }
+
+/**
+ * Shared Lissajous / figure-8 butterfly orbit definitions so both the 3D articulated
+ * butterflies AND their shimmering golden fairy-dust trails stay in exact lockstep!
+ */
+export const BUTTERFLY_ORBITS = [
+  { rx: 1.48, rz: 1.42, baseY: 1.42, ampY: 0.42, speed: 0.34, phase: 0.2,  scale: 0.19, flap: 7.4 },
+  { rx: 1.72, rz: 1.65, baseY: 0.96, ampY: 0.48, speed: -0.28, phase: 1.7, scale: 0.17, flap: 8.1 },
+  { rx: 1.32, rz: 1.28, baseY: 1.74, ampY: 0.36, speed: 0.38, phase: 3.1,  scale: 0.15, flap: 8.8 },
+  { rx: 2.02, rz: 1.88, baseY: 0.62, ampY: 0.56, speed: 0.24, phase: 4.4,  scale: 0.18, flap: 7.0 },
+  { rx: 1.56, rz: 1.50, baseY: 1.22, ampY: 0.45, speed: -0.32, phase: 5.5, scale: 0.16, flap: 8.4 },
+  { rx: 1.94, rz: 1.76, baseY: 1.52, ampY: 0.38, speed: 0.26, phase: 2.3,  scale: 0.14, flap: 9.2 },
+  { rx: 1.22, rz: 1.18, baseY: 1.05, ampY: 0.32, speed: -0.36, phase: 0.9, scale: 0.14, flap: 8.6 },
+  { rx: 2.25, rz: 2.08, baseY: 0.24, ampY: 0.52, speed: 0.21, phase: 3.8,  scale: 0.16, flap: 7.6 },
+];
+
+/**
+ * Builds one ultra-graceful sculpted 3D swallowtail/morpho butterfly mesh:
+ * - Articulated left & right curved forewings + scalloped hindwings with delicate tails
+ * - Slender curved thorax/abdomen + pair of swept delicate antennae
+ * Attributes: aSide (-1 left, +1 right, 0 body), aPart (0 forewing, 1 hindwing, 2 body)
+ */
+export function buildButterflyGeometry() {
+  const pos = [];
+  const uvs = [];
+  const sideArr = [];
+  const partArr = [];
+  const idx = [];
+
+  const pushPatch = (uSegs, vSegs, side, part, evalFn) => {
+    const baseIdx = pos.length / 3;
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = iv / vSegs;
+      for (let iu = 0; iu <= uSegs; iu++) {
+        const u = iu / uSegs;
+        const p = evalFn(u, v);
+        pos.push(p.x * side, p.y, p.z);
+        uvs.push(u, v);
+        sideArr.push(side);
+        partArr.push(part);
+      }
+    }
+    for (let iv = 0; iv < vSegs; iv++) {
+      for (let iu = 0; iu < uSegs; iu++) {
+        const a = baseIdx + iv * (uSegs + 1) + iu;
+        const b = a + 1;
+        const c = a + uSegs + 1;
+        const d = c + 1;
+        if (side >= 0) idx.push(a, b, d, a, d, c);
+        else idx.push(a, d, b, a, c, d);
+      }
+    }
+  };
+
+  [-1, 1].forEach((side) => {
+    // Graceful broad arched forewing (u = root->tip, v = trailing->leading costal edge)
+    pushPatch(10, 9, side, 0.0, (u, v) => {
+      const span = 1.05;
+      const tipRound = Math.sqrt(Math.max(0.05, 1.0 - Math.pow(Math.max(0, u - 0.65) / 0.35, 2.0) * 0.72));
+      const rootNarrow = Math.pow(Math.sin(Math.min(1, u * 1.65) * Math.PI * 0.5), 0.58);
+      const chord = (0.28 + 0.64 * rootNarrow) * tipRound;
+      const sweepZ = Math.pow(u, 1.3) * 0.34;
+      const scallop = 1.0 + Math.sin(v * Math.PI * 4.0) * 0.03 * Math.pow(u, 2.0);
+      const x = (0.04 + u * span * scallop);
+      const z = (v - 0.32) * chord + sweepZ;
+      const camber = Math.sin(u * Math.PI * 0.9) * 0.065 + Math.sin(v * Math.PI) * 0.025;
+      return { x, y: camber, z };
+    });
+
+    // Graceful scalloped rounded teardrop hindwing in smooth polar-fan coordinates!
+    pushPatch(12, 12, side, 1.0, (u, v) => {
+      // Fan angle from upper overlap (0.08 rad) gracefully around to bottom inner tail (-1.42 rad)
+      const ang = THREE.MathUtils.lerp(-1.42, 0.08, v);
+      const lobe = 0.72 + 0.14 * Math.sin(v * Math.PI);
+      const scallop = Math.sin(v * Math.PI * 5.0) * 0.036 * Math.pow(u, 1.5);
+      const tail = Math.exp(-Math.pow((v - 0.36) / 0.10, 2.0)) * 0.28 * Math.pow(u, 2.0);
+      const rad = 0.03 + u * (lobe + scallop + tail);
+      const x = Math.cos(ang) * rad + 0.02;
+      const z = Math.sin(ang) * rad - 0.04;
+      const camber = Math.sin(u * Math.PI * 0.85) * 0.042 - 0.012;
+      return { x, y: camber, z };
+    });
+
+    // Delicate curved antenna
+    const antBase = pos.length / 3;
+    const antSegs = 6;
+    for (let i = 0; i <= antSegs; i++) {
+      const t = i / antSegs;
+      const x = (0.018 + Math.pow(t, 1.4) * 0.22) * side;
+      const y = 0.02 + Math.sin(t * 2.2) * 0.055;
+      const z = 0.28 + t * 0.36;
+      const w = t > 0.8 ? 0.018 : 0.008;
+      pos.push(x - w, y, z, x + w, y, z);
+      uvs.push(t, 0, t, 1);
+      sideArr.push(0, 0);
+      partArr.push(2.0, 2.0);
+    }
+    for (let i = 0; i < antSegs; i++) {
+      const a = antBase + i * 2;
+      idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+  });
+
+  // Slender velvety body (thorax + abdomen)
+  pushPatch(6, 10, 1.0, 2.0, (u, v) => {
+    const th = u * Math.PI * 2;
+    const z = -0.44 + v * 0.74;
+    const profile = 0.036 * Math.sin(v * Math.PI) * (v > 0.62 ? 1.25 : 0.88);
+    return { x: Math.cos(th) * profile, y: Math.sin(th) * profile, z };
+  });
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sideArr, 1));
+  geo.setAttribute('aPart', new THREE.Float32BufferAttribute(partArr, 1));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Shimmering fairy-dust sparkle trail following behind each orbiting butterfly!
+ */
+export function buildButterflyTrailGeometry(perButterfly = 18) {
+  const count = BUTTERFLY_ORBITS.length * perButterfly;
+  const pos = new Float32Array(count * 3);
+  const bIdx = new Float32Array(count);
+  const lag = new Float32Array(count);
+  const jitter = new Float32Array(count * 3);
+  const rand = mulberry32(44219);
+
+  let k = 0;
+  BUTTERFLY_ORBITS.forEach((_, i) => {
+    for (let j = 0; j < perButterfly; j++) {
+      bIdx[k] = i;
+      lag[k] = (j + 1) / perButterfly; // 0..1 trail tail
+      jitter[k * 3] = (rand() - 0.5) * 0.14;
+      jitter[k * 3 + 1] = (rand() - 0.5) * 0.12;
+      jitter[k * 3 + 2] = (rand() - 0.5) * 0.14;
+      k += 1;
+    }
+  });
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aBfIndex', new THREE.BufferAttribute(bIdx, 1));
+  geo.setAttribute('aLag', new THREE.BufferAttribute(lag, 1));
+  geo.setAttribute('aJitter', new THREE.BufferAttribute(jitter, 3));
+  return geo;
+}
